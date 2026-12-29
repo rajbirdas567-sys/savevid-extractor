@@ -1,6 +1,6 @@
 from http.server import BaseHTTPRequestHandler
-from urllib.parse import urlparse, parse_qs
-import json
+from urllib.parse import urlparse, parse_qs, quote
+import json, urllib.request
 import yt_dlp
 
 class handler(BaseHTTPRequestHandler):
@@ -17,13 +17,26 @@ class handler(BaseHTTPRequestHandler):
                 req=info.get("requested_formats") or []
                 direct=req[0].get("url") if req else None
             if not direct: raise RuntimeError("no direct stream found")
-            self.send_response(302)
-            self.send_header("Location",direct)
-            self.send_header("Access-Control-Allow-Origin","*")
-            self.end_headers()
+            title=(info.get("title") or "savevid-video")[:60]
+            req=urllib.request.Request(direct, headers={"User-Agent":"Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=50) as r:
+                self.send_response(200)
+                self.send_header("Content-Type","video/mp4")
+                cl=r.headers.get("Content-Length")
+                if cl: self.send_header("Content-Length",cl)
+                self.send_header("Content-Disposition","attachment; filename*=UTF-8''"+quote(title+".mp4"))
+                self.send_header("Access-Control-Allow-Origin","*")
+                self.end_headers()
+                while True:
+                    chunk=r.read(1<<20)
+                    if not chunk: break
+                    self.wfile.write(chunk)
         except Exception as e:
-            body=json.dumps({"error":str(e)[:300]}).encode()
-            self.send_response(500)
-            self.send_header("Content-Type","application/json")
-            self.send_header("Access-Control-Allow-Origin","*")
-            self.end_headers(); self.wfile.write(body)
+            try:
+                body=json.dumps({"error":str(e)[:300]}).encode()
+                self.send_response(500)
+                self.send_header("Content-Type","application/json")
+                self.send_header("Access-Control-Allow-Origin","*")
+                self.end_headers(); self.wfile.write(body)
+            except Exception:
+                pass
